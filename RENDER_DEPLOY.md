@@ -1,6 +1,8 @@
 # Deploy Gara to Render
 
-The Render Blueprint (`render.yaml`) creates a Laravel web service and PostgreSQL database. It is the recommended deployment for the complete app and admin dashboard. Follow the Render dashboard prompts for `APP_KEY`, `APP_URL`, `GARA_ADMIN_NAME`, and `GARA_ADMIN_HASH`.
+The Render Blueprint (`render.yaml`) creates a Laravel web service and PostgreSQL database. It is the recommended deployment for the complete app and admin dashboard. The service root is `services/laravel`, so the Dockerfile path is `Dockerfile` relative to that root. Follow the Render dashboard prompts for `APP_KEY`, `APP_URL`, `GARA_ADMIN_NAME`, and `GARA_ADMIN_HASH`.
+
+If you created the web service manually instead of applying the Blueprint, set **Root Directory** to `services/laravel`, **Dockerfile Path** to `Dockerfile`, and **Docker Build Context Directory** to `.`. Then trigger a fresh deploy.
 
 ## Demo records
 

@@ -5,7 +5,7 @@ services:
     rootDir: services/laravel
     plan: starter
     healthCheckPath: /up
-    dockerfilePath: services/laravel/Dockerfile
+    dockerfilePath: Dockerfile
     envVars:
       - key: APP_ENV
         value: production
