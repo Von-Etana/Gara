@@ -1,0 +1,11 @@
+.git
+.expo
+**/node_modules
+**/vendor
+**/dist
+**/dist-check*
+netlify-site
+services/laravel/storage/logs
+services/laravel/storage/framework/cache
+services/laravel/storage/framework/sessions
+services/laravel/storage/framework/views

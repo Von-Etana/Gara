@@ -2,7 +2,7 @@
 
 The Render Blueprint (`render.yaml`) creates a Laravel web service and PostgreSQL database. It is the recommended deployment for the complete app and admin dashboard. The service root is `services/laravel`, so the Dockerfile path is `Dockerfile` relative to that root. Follow the Render dashboard prompts for `APP_KEY`, `APP_URL`, `GARA_ADMIN_NAME`, and `GARA_ADMIN_HASH`.
 
-If you created the web service manually instead of applying the Blueprint, set **Root Directory** to `services/laravel`, **Dockerfile Path** to `Dockerfile`, and **Docker Build Context Directory** to `.`. Then trigger a fresh deploy.
+If you created the web service manually instead of applying the Blueprint, either set **Root Directory** to `services/laravel` and **Dockerfile Path** to `Dockerfile`, or keep the repository root as the root and use the root-level `Dockerfile` committed with the project. The root Dockerfile copies the Laravel app from `services/laravel`. Then trigger a fresh deploy.
 
 ## Demo records
 
