@@ -44,7 +44,7 @@ Run the installation commands on a fresh checkout. The current workspace already
 
 ## Administration
 
-Set `GARA_ADMIN_NAME` and `GARA_ADMIN_HASH` in the backend's private `.env`. The hash must be a PHP `password_hash` result. Run `php artisan gara:configure-admin` inside `services/laravel` to enter an administrator name and password locally. Restart the backend if its configuration was cached. Open the API server's root URL to sign in. Administrative access in a hosted environment requires HTTPS.
+Set `GARA_ADMIN_NAME` and `GARA_ADMIN_HASH` in the backend's private environment. The hash must be a PHP `password_hash` result. Run `php artisan gara:configure-admin` inside `services/laravel` to enter an administrator name and password locally. The dashboard opens at `/admin/login`, uses a session-backed sign-in, and includes a sign-out action. On Render, set the name and generated password hash as private environment variables. Administrative access in a hosted environment requires HTTPS.
 
 The dashboard supports effective-dated tariffs, package surcharges, fee allocation, shared-seat and batch limits, eligible vehicle models, document approval, referral campaigns, support replies and job history. A saved tariff version applies to new quotes. Quote confirmation expires after ten minutes.
 

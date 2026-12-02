@@ -14,6 +14,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->alias([
             'idempotency' => \App\Http\Middleware\IdempotencyMiddleware::class,
+            'auth.admin' => \App\Http\Middleware\AuthenticateAdmin::class,
+            'guest.admin' => \App\Http\Middleware\RedirectAuthenticatedAdmin::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

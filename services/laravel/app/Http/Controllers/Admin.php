@@ -11,6 +11,41 @@ use Illuminate\Validation\Rule;
 
 class Admin extends Controller
 {
+    public function loginForm()
+    {
+        return view('admin.login', [
+            'adminConfigured' => (bool) (config('gara.admin_name') && config('gara.admin_hash')),
+        ]);
+    }
+
+    public function login(Request $request)
+    {
+        $credentials = $request->validate([
+            'name' => ['required', 'string', 'max:80'],
+            'password' => ['required', 'string', 'max:200'],
+        ]);
+
+        $adminName = (string) config('gara.admin_name', '');
+        $adminHash = (string) config('gara.admin_hash', '');
+
+        if (! $adminName || ! $adminHash || ! hash_equals($adminName, $credentials['name']) || ! password_verify($credentials['password'], $adminHash)) {
+            return back()->withErrors(['credentials' => 'Those sign-in details did not match an administrator account.'])->onlyInput('name');
+        }
+
+        $request->session()->regenerate();
+        $request->session()->put('gara_admin', $adminName);
+
+        return redirect()->intended(route('admin.dashboard'));
+    }
+
+    public function logout(Request $request)
+    {
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('admin.login')->with('status', 'You have been securely signed out.');
+    }
+
     public function users(Request $r)
     {
         $actor = $this->authorizeOperator($r);
@@ -106,9 +141,7 @@ class Admin extends Controller
         $name = config('gara.admin_name');
         $secret = config('gara.admin_hash');
         abort_unless($name && $secret, 503, 'Configure the Gara administration account to open this dashboard.');
-        if ($r->getUser() !== $name || ! password_verify($r->getPassword() ?? '', $secret)) {
-            abort(401, 'Sign in with an administration account.', ['WWW-Authenticate' => 'Basic realm="Gara operations"']);
-        }
+        abort_unless($r->session()->get('gara_admin') === $name, 401, 'Sign in with an administration account.');
 
         return $name;
     }
