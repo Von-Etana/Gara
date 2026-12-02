@@ -1,6 +1,7 @@
 node_modules/
 .expo/
 dist/
+netlify-site/
 apps/mobile/dist-check*/
 .env
 .env.local
