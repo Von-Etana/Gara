@@ -1,0 +1,2 @@
+@if(session('saved'))<div class="panel" role="status" style="border-color:#b8e8d1;background:#f0fbf5;color:#18794e">{{ session('saved') }}</div>@endif
+@if($errors->any())<div class="panel" role="alert" style="border-color:#f4c7c3;background:#fff5f4;color:#b42318"><strong>Please correct these fields:</strong><ul style="margin:8px 0 0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif

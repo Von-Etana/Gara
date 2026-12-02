@@ -1,0 +1,9 @@
+[build]
+  # Netlify proxies requests to the Laravel app hosted on Render.
+  publish = "netlify-site"
+
+[[redirects]]
+  from = "/*"
+  to = "https://gara-admin-REPLACE-WITH-RENDER-SERVICE.onrender.com/:splat"
+  status = 200
+  force = true

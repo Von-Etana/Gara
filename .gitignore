@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+dist/
+apps/mobile/dist-check*/
+.env
+.env.local
+*.sqlite
+*.sqlite-*
+vendor/
+*.log
+.phpunit.result.cache
