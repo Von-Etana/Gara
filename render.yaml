@@ -44,7 +44,7 @@ services:
     name: gara-staging
     runtime: docker
     rootDir: services/laravel
-    plan: starter
+    plan: free
     healthCheckPath: /up
     dockerfilePath: Dockerfile
     envVars:
@@ -87,6 +87,6 @@ databases:
     databaseName: gara
     user: gara
   - name: gara-staging-postgres
-    plan: basic-256mb
+    plan: free
     databaseName: gara_staging
     user: gara_staging
