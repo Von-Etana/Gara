@@ -40,8 +40,53 @@ services:
       - key: SEED_DEMO_DATA
         value: "false"
 
+  - type: web
+    name: gara-staging
+    runtime: docker
+    rootDir: services/laravel
+    plan: starter
+    healthCheckPath: /up
+    dockerfilePath: Dockerfile
+    envVars:
+      - key: APP_ENV
+        value: testing
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: GARA_ADMIN_NAME
+        sync: false
+      - key: GARA_ADMIN_HASH
+        sync: false
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gara-staging-postgres
+          property: connectionString
+      - key: SESSION_DRIVER
+        value: file
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: SESSION_SAME_SITE
+        value: lax
+      - key: CACHE_STORE
+        value: file
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: LOG_LEVEL
+        value: warning
+      - key: SEED_DEMO_DATA
+        value: "false"
+
 databases:
   - name: gara-postgres
     plan: basic-256mb
     databaseName: gara
     user: gara
+  - name: gara-staging-postgres
+    plan: basic-256mb
+    databaseName: gara_staging
+    user: gara_staging
