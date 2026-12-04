@@ -27,6 +27,16 @@ class NotificationDispatcher
             'created_at' => now(),
         ]);
 
+        $profile = json_decode(DB::table('operators')->where('id', $operatorId)->value('profile') ?? '{}', true) ?: [];
+        if (($profile['notifications'] ?? true) === false) {
+            DB::table('notification_outbox')->where('id', $id)->update([
+                'channel' => 'in_app',
+                'status' => 'suppressed',
+            ]);
+
+            return $id;
+        }
+
         $tokens = DB::table('device_push_tokens')
             ->where('operator_id', $operatorId)
             ->pluck('token')

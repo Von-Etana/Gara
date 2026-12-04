@@ -80,13 +80,13 @@ class Operations extends Controller
         } else {
             $jobs->where('creator', $a->id)->where('details->booked_as', $role);
         }
-        $jobs->orderByRaw("CASE WHEN json_extract(details, '$.category') = 'Swift' THEN 0 ELSE 1 END");
         $rows = $jobs->latest('created_at')->get()->map(fn ($j) => $this->present($j));
+        $rows = $rows->sortBy(fn ($j) => ($j['details']->category ?? null) === 'Swift' ? 0 : 1)->values();
         $finished = $rows->where('status', 'Completed');
         $earnings = ['completed' => $finished->count(), 'net' => $finished->sum(fn ($j) => $role === 'Service Partner' ? ($j['quote']->serviceCredit ?? 0) : $j['quote']->earnings + $j['waitCredit']),
             'commission' => $finished->sum(fn ($j) => $j['quote']->commission + $j['waitFee'] - $j['waitCredit'])];
 
-        return ['earnings' => $earnings, 'preview' => str_starts_with($a->workspace, 'preview-'), 'vehicles' => $role === 'Mobility Partner' ? DB::table('vehicles')->where('operator_id', $a->id)->get(['make', 'model', 'status', 'category']) : [], 'roles' => json_decode($a->roles), 'places' => array_keys(self::PLACES), 'jobs' => $rows, 'name' => $a->name, 'referrals' => Referrals::summary($a)];
+        return ['earnings' => $earnings, 'preview' => str_starts_with($a->workspace, 'preview-'), 'vehicles' => $role === 'Mobility Partner' ? DB::table('vehicles')->where('operator_id', $a->id)->get(['make', 'model', 'status', 'category']) : [], 'roles' => json_decode($a->roles), 'places' => array_keys(self::PLACES), 'jobs' => $rows, 'name' => $a->name, 'profile' => $a->profile ? json_decode($a->profile, true) : [], 'referrals' => Referrals::summary($a)];
     }
 
     private function present($j)

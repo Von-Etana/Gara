@@ -14,6 +14,9 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/refresh', [AuthController::class, 'refresh'])->middleware('throttle:30,1');
 
     Route::get('/auth/me', [AuthController::class, 'me']);
+    Route::get('/auth/profile', [AuthController::class, 'profile']);
+    Route::patch('/auth/profile', [AuthController::class, 'updateProfile']);
+    Route::post('/auth/profile', [AuthController::class, 'updateProfile']);
     Route::get('/auth/sessions', [AuthController::class, 'sessions']);
     Route::post('/auth/sessions/{id}/revoke', [AuthController::class, 'revokeSession']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -45,6 +48,9 @@ Route::prefix('v1')->group(function () {
         Route::post('/payments/initialize', [EngagementController::class, 'initializePayment']);
         Route::get('/wallet', [EngagementController::class, 'wallet']);
         Route::post('/wallet/topup', [EngagementController::class, 'topUpWallet']);
+        Route::get('/partners/payouts', [EngagementController::class, 'partnerPayouts']);
+        Route::put('/partners/payout-account', [EngagementController::class, 'savePayoutAccount']);
+        Route::post('/partners/withdrawals', [EngagementController::class, 'requestWithdrawal']);
 
         Route::post('/notifications/device-token', [EngagementController::class, 'registerPushToken']);
         Route::get('/notifications', [EngagementController::class, 'notifications']);

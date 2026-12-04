@@ -14,6 +14,10 @@ const REFRESH_KEY = "gara-refresh-v1";
 
 let session;
 
+export async function hasSavedSession() {
+  return Boolean(await storeGet(TOKEN_KEY));
+}
+
 async function storeGet(key) {
   return Platform.OS === "web"
     ? localStorage.getItem(key)
@@ -38,10 +42,10 @@ function makeIdempotencyKey() {
   return `gara-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function request(path, role, body, token, idempotencyKey) {
+async function request(path, role, body, token, idempotencyKey, method) {
   const isPost = body !== undefined;
   const response = await fetch(base + path, {
-    method: isPost ? "POST" : "GET",
+    method: method || (isPost ? "POST" : "GET"),
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
@@ -90,7 +94,7 @@ async function connect() {
   return token;
 }
 
-export async function api(path, role, body) {
+export async function api(path, role, body, method) {
   session ||= connect().catch((error) => {
     session = undefined;
     throw error;
@@ -98,12 +102,12 @@ export async function api(path, role, body) {
   const idempotencyKey = body !== undefined ? makeIdempotencyKey() : undefined;
   const token = await session;
   try {
-    return await request(path, role, body, token, idempotencyKey);
+    return await request(path, role, body, token, idempotencyKey, method);
   } catch (err) {
     if (err.status === 401) {
       const refreshed = await refreshSession();
       if (refreshed) {
-        return await request(path, role, body, refreshed, idempotencyKey);
+        return await request(path, role, body, refreshed, idempotencyKey, method);
       }
     }
     throw err;
@@ -116,6 +120,14 @@ export async function signIn(token) {
   await storeSet(REFRESH_KEY, null);
   session = Promise.resolve(token);
   return account;
+}
+
+export async function getProfile(role = "Customer") {
+  return api("/v1/auth/profile", role);
+}
+
+export async function updateProfile(role = "Customer", profile = {}) {
+  return api("/v1/auth/profile", role, profile);
 }
 
 export async function requestOtp(channel, identifier) {
@@ -179,6 +191,18 @@ export async function topUpWallet(role, amount) {
   return api("/v1/wallet/topup", role, { amount });
 }
 
+export async function getPartnerPayouts(role) {
+  return api("/v1/partners/payouts", role);
+}
+
+export async function savePartnerPayoutAccount(role, account) {
+  return api("/v1/partners/payout-account", role, account, "PUT");
+}
+
+export async function requestPartnerWithdrawal(role, amount) {
+  return api("/v1/partners/withdrawals", role, { amount });
+}
+
 export async function getPilotManifest(role) {
   return api("/v1/deliveries/manifest", role);
 }
@@ -189,14 +213,6 @@ export async function getPackageDetails(role, orderId) {
 
 export async function batchFlexiOrder(role, orderId) {
   return api(`/v1/orders/${orderId}/package/batch`, role, {});
-}
-
-export async function submitDeliveryProof(role, orderId, payload) {
-  return api(`/v1/orders/${orderId}/package/proof`, role, payload);
-}
-
-export async function reportDeliveryException(role, orderId, payload) {
-  return api(`/v1/orders/${orderId}/package/exception`, role, payload);
 }
 
 // Delivery execution APIs used by the Pilot handover workflow.

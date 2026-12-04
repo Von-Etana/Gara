@@ -167,6 +167,7 @@ export default function NigeriaMap({
         selectionMode && m.canvasSelecting,
       ]}
     >
+      <Image source={images.map} pointerEvents="none" style={m.mapImage} />
       {/* Atlantic Coastline & River Niger/Benue Geographic Terrain */}
       <View pointerEvents="none" style={m.atlanticBottom} />
       <View pointerEvents="none" style={m.nigerDeltaBay} />
@@ -390,6 +391,7 @@ export default function NigeriaMap({
 }
 
 const m = StyleSheet.create({
+  mapImage: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%", resizeMode: "cover", opacity: 0.28 },
   canvas: {
     width: "100%",
     backgroundColor: "#EFEFE7",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Image,
   Platform,
@@ -7,6 +7,8 @@ import {
   Switch,
   TextInput,
   View,
+  Animated,
+  PanResponder,
 } from "react-native";
 import { api } from "./lib/api";
 import NigeriaMap from "./NigeriaMap";
@@ -30,14 +32,14 @@ const RIDE_TIERS = [
     title: "VIP Executive",
     subtitle: "Premium sedan · priority pickup",
     eta: "4–10 min",
-    image: images.car,
+    image: images.vipExecutiveSource,
   },
   {
     id: "First Class",
     title: "First Class",
     subtitle: "Chauffeur flagship · quiet cabin",
     eta: "5–12 min",
-    image: images.rideCar,
+    image: images.firstClassSource,
   },
 ];
 
@@ -202,6 +204,19 @@ export default function Booking({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [mapTarget, setMapTarget] = useState("destination");
+  const [sheetOpen, setSheetOpen] = useState(true);
+  // Stable gesture refs intentionally persist across renders.
+  // eslint-disable-next-line react-hooks/refs
+  const sheetY = useRef(new Animated.Value(0)).current;
+  // eslint-disable-next-line react-hooks/refs
+  const pan = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 8,
+    onPanResponderMove: (_, g) => sheetY.setValue(Math.max(-140, Math.min(110, g.dy))),
+    onPanResponderRelease: (_, g) => {
+      setSheetOpen(g.dy < -35);
+      Animated.spring(sheetY, { toValue: 0, useNativeDriver: true, bounciness: 5 }).start();
+    },
+  })).current;
   const [activeField, setActiveField] = useState(null);
   const [showStopField, setShowStopField] = useState(false);
 
@@ -382,7 +397,7 @@ export default function Booking({
         pickupCoords={form.pickup_coords}
         destinationCoords={form.destination_coords}
         stopCoords={form.stop_coords}
-        height={offer ? 185 : 215}
+        height={440}
         selectionMode={offer ? undefined : mapTarget}
         onPickFromMap={offer ? undefined : handleMapPick}
         badgeText={
@@ -390,9 +405,11 @@ export default function Booking({
             ? `${offer.quote.distance} km · ${offer.quote.eta}`
             : `Tap map to set ${mapTarget}`
         }
-        compact
       />
 
+      {/* eslint-disable-next-line react-hooks/refs */}
+      <Animated.View {...pan.panHandlers} style={[b.bookingSheet, { transform: [{ translateY: sheetY }] }, !sheetOpen && b.bookingSheetMinimized]}>
+        <View style={b.sheetHandle}><View style={b.sheetHandleBar} /><T size={11} color={c.muted}>{sheetOpen ? "Swipe down to see more map" : "Swipe up to continue booking"}</T></View>
       {offer ? (
         /* Fare Review Ticket */
         <View style={s.card}>
@@ -759,6 +776,7 @@ export default function Booking({
           </View>
         </>
       )}
+      </Animated.View>
 
       {!!error && (
         <View accessibilityRole="alert" style={b.errBox}>
@@ -785,6 +803,10 @@ export default function Booking({
 }
 
 const b = StyleSheet.create({
+  bookingSheet: { backgroundColor: c.white, borderRadius: 20, paddingTop: 12, marginTop: 10, borderWidth: 1, borderColor: c.border },
+  bookingSheetMinimized: { maxHeight: 250, overflow: "hidden" },
+  sheetHandle: { alignItems: "center", gap: 5, marginBottom: 8 },
+  sheetHandleBar: { width: 42, height: 4, borderRadius: 4, backgroundColor: c.border },
   backBtn: {
     width: 40,
     height: 40,

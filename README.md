@@ -21,11 +21,13 @@ The first visit creates an isolated preview account in Laravel's local environme
 | `services/laravel` | Bearer authentication, account grants, fare snapshots, dispatch limits, waiting receipts, referral ledger, private document storage and administrative review |
 | `services/firebase` | Cloud Functions source retained from the reference project. The new local app synchronizes through Laravel. Production notification delivery requires a deployment and integration with the new booking events. |
 
-The local database is SQLite. Every booking has a stable ID and a quoted tariff version. Status changes are validated on the server. Existing account grants determine which role views an operator may open. The independent partner access command can issue single-role accounts in a shared workspace.
+Local development defaults to SQLite. The Render deployment provisions a managed PostgreSQL database (`gara-postgres`) and Laravel connects through Render's `DATABASE_URL`. Every booking has a stable ID and a quoted tariff version. Status changes are validated on the server. Existing account grants determine which role views an operator may open. The independent partner access command can issue single-role accounts in a shared workspace.
+
+For local PostgreSQL development, set `DB_CONNECTION=pgsql` and `DATABASE_URL` to a PostgreSQL connection URL, then run `php artisan migrate`. The PHP runtime must have `pdo_pgsql` enabled. Local SQLite data is not copied into PostgreSQL automatically; migrate and back up data separately before changing an existing environment.
 
 ## Clean installation
 
-Requires Node 24, npm, PHP 8.3 with PDO SQLite and Composer.
+Requires Node 24, npm, PHP 8.3 with PDO SQLite for the default local setup, and Composer. PostgreSQL environments also require `pdo_pgsql` and a valid `DATABASE_URL`.
 
 ```powershell
 cd services/laravel

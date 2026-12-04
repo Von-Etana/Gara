@@ -63,7 +63,40 @@ class AuthController extends Controller
             'workspace' => $op->workspace,
             'roles' => json_decode($op->roles),
             'session_id' => $op->session_id ?? null,
+            'profile' => $op->profile ? json_decode($op->profile, true) : [],
         ];
+    }
+
+    public function profile(Request $r)
+    {
+        $op = $this->auth->resolveFromBearer($r->bearerToken());
+        abort_unless($op, 401, 'Sign in to continue.');
+        return ['profile' => $op->profile ? json_decode($op->profile, true) : []];
+    }
+
+    public function updateProfile(Request $r)
+    {
+        $op = $this->auth->resolveFromBearer($r->bearerToken());
+        abort_unless($op, 401, 'Sign in to continue.');
+        $profile = $r->validate([
+            'name' => 'sometimes|string|max:100',
+            'email' => 'sometimes|nullable|email|max:160',
+            'notifications' => 'sometimes|boolean',
+            'language' => 'sometimes|string|max:30',
+            'service_area' => 'sometimes|nullable|string|max:100',
+            'working_hours' => 'sometimes|nullable|string|max:100',
+            'safety_enabled' => 'sometimes|boolean',
+            'saved_places' => 'sometimes|array|max:20',
+            'emergency_contacts' => 'sometimes|array|max:5',
+        ]);
+        $current = $op->profile ? json_decode($op->profile, true) : [];
+        $merged = array_replace($current ?: [], $profile);
+        \Illuminate\Support\Facades\DB::table('operators')->where('id', $op->id)->update([
+            'name' => $profile['name'] ?? $op->name,
+            'profile' => json_encode($merged),
+            'updated_at' => now(),
+        ]);
+        return ['profile' => $merged, 'name' => $profile['name'] ?? $op->name];
     }
 
     public function sessions(Request $r)

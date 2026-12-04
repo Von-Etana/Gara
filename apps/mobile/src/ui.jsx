@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -65,6 +66,7 @@ export function T({
         {
           fontSize: size,
           fontFamily: family,
+          letterSpacing: size >= 22 ? -0.7 : 0,
           color,
           ...(tabular ? { fontVariant: ["tabular-nums"] } : null),
         },
@@ -223,7 +225,9 @@ export function Field({
   keyboardType,
   autoCapitalize,
   multiline,
+  maxLength = 240,
 }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={s.group}>
       {!!label && (
@@ -231,7 +235,7 @@ export function Field({
           {label}
         </T>
       )}
-      <View style={[s.inputWrap, multiline && { minHeight: 84, alignItems: "flex-start", paddingVertical: 10 }]}>
+      <View style={[s.inputWrap, focused && { borderColor: c.tealDark, backgroundColor: c.white }, multiline && { minHeight: 84, alignItems: "flex-start", paddingVertical: 10 }]}>
         {icon && (
           <Icon
             name={icon}
@@ -243,11 +247,13 @@ export function Field({
           accessibilityLabel={label || placeholder}
           placeholder={placeholder}
           value={value}
-          maxLength={240}
+          maxLength={maxLength}
           secureTextEntry={secureTextEntry}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           multiline={multiline}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onChangeText={onChangeText}
           placeholderTextColor={c.regularText}
           style={[s.inputField, multiline && { textAlignVertical: "top" }]}
@@ -379,8 +385,8 @@ export const s = StyleSheet.create({
     backgroundColor: c.white,
     borderWidth: 1,
     borderColor: c.border,
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: 20,
+    padding: 18,
     gap: 12,
     ...shadow.card,
   },
@@ -394,12 +400,12 @@ export const s = StyleSheet.create({
     gap: 8,
   },
   btnSmall: {
-    minHeight: 38,
+    minHeight: 44,
     borderRadius: 10,
     paddingHorizontal: 14,
   },
   chip: {
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: 14,
     justifyContent: "center",
     alignItems: "center",

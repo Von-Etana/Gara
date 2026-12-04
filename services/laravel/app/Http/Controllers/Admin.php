@@ -59,21 +59,99 @@ class Admin extends Controller
         $actor = $this->authorizeOperator($r);
         $payments = DB::table('payment_transactions')->leftJoin('operators', 'operators.id', '=', 'payment_transactions.operator_id')
             ->select('payment_transactions.*', 'operators.name as operator_name')->latest('payment_transactions.created_at')->paginate(40);
+        $payoutRequests = DB::table('partner_withdrawal_requests')->leftJoin('operators', 'operators.id', '=', 'partner_withdrawal_requests.operator_id')
+            ->select('partner_withdrawal_requests.*', 'operators.name as partner_name')->latest('partner_withdrawal_requests.id')->paginate(30, ['*'], 'payout_page');
         $summary = [
             'captured' => (int) DB::table('payment_transactions')->where('status', 'captured')->sum('amount'),
             'authorized' => (int) DB::table('payment_transactions')->where('status', 'authorized')->sum('amount'),
             'failed' => (int) DB::table('payment_transactions')->where('status', 'failed')->sum('amount'),
             'payouts' => (int) DB::table('wallet_transactions')->where('direction', 'credit')->sum('amount'),
         ];
-        return view('admin.finance', compact('actor', 'payments', 'summary'));
+        return view('admin.finance', compact('actor', 'payments', 'payoutRequests', 'summary'));
+    }
+
+    public function reviewPayout(Request $r, int $id)
+    {
+        $actor = $this->authorizeOperator($r);
+        $data = $r->validate([
+            'status' => ['required', Rule::in(['Approved', 'Paid', 'Rejected'])],
+            'review_note' => 'nullable|string|max:240',
+        ]);
+
+        return DB::transaction(function () use ($actor, $data, $id) {
+            $request = DB::table('partner_withdrawal_requests')->where('id', $id)->lockForUpdate()->first();
+            abort_unless($request, 404, 'Payout request not found.');
+            $allowed = match ($request->status) {
+                'Pending review' => ['Approved', 'Rejected'],
+                'Approved' => ['Paid', 'Rejected'],
+                default => [],
+            };
+            abort_unless(in_array($data['status'], $allowed, true), 409, 'This payout request has already been reviewed.');
+            abort_if($data['status'] === 'Rejected' && trim((string) ($data['review_note'] ?? '')) === '', 422, 'Add a reason when rejecting a payout request.');
+
+            $next = ['status' => $data['status'], 'review_note' => trim((string) ($data['review_note'] ?? '')) ?: null, 'reviewed_at' => now(), 'updated_at' => now()];
+            DB::table('partner_withdrawal_requests')->where('id', $id)->update($next);
+            $this->audit($actor, 'partner.payout.reviewed', 'partner_withdrawal_request', $id, (array) $request, $next, $next['review_note']);
+
+            return redirect('/admin/finance')->with('saved', 'Partner payout request updated.');
+        }, 3);
     }
 
     public function orders(Request $r)
     {
         $actor = $this->authorizeOperator($r);
-        $orders = DB::table('service_orders')->leftJoin('operators as customers', 'customers.id', '=', 'service_orders.creator_id')->leftJoin('operators as partners', 'partners.id', '=', 'service_orders.assignee_id')
-            ->select('service_orders.*', 'customers.name as customer_name', 'partners.name as partner_name')->latest('service_orders.created_at')->paginate(40);
-        return view('admin.orders', compact('actor', 'orders'));
+        $filters = $r->validate([
+            'type' => ['nullable', Rule::in(['ride', 'delivery'])],
+            'status' => ['nullable', 'string', 'max:32'],
+            'assignment' => ['nullable', Rule::in(['assigned', 'unassigned'])],
+            'q' => ['nullable', 'string', 'max:100'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+        ]);
+        $query = DB::table('service_orders')
+            ->leftJoin('operators as customers', 'customers.id', '=', 'service_orders.creator_id')
+            ->leftJoin('operators as partners', 'partners.id', '=', 'service_orders.assignee_id')
+            ->select('service_orders.*', 'customers.name as customer_name', 'partners.name as partner_name')
+            ->when($filters['type'] ?? null, fn ($q, $type) => $q->where('service_orders.order_type', $type))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('service_orders.status', $status))
+            ->when(($filters['assignment'] ?? null) === 'assigned', fn ($q) => $q->whereNotNull('service_orders.assignee_id'))
+            ->when(($filters['assignment'] ?? null) === 'unassigned', fn ($q) => $q->whereNull('service_orders.assignee_id')->where('service_orders.status', 'Requested'))
+            ->when($filters['from'] ?? null, fn ($q, $date) => $q->whereDate('service_orders.created_at', '>=', $date))
+            ->when($filters['to'] ?? null, fn ($q, $date) => $q->whereDate('service_orders.created_at', '<=', $date))
+            ->when($filters['q'] ?? null, function ($q, $term) {
+                $like = '%'.addcslashes($term, '%_\\').'%';
+                $q->where(function ($search) use ($like) {
+                    $search->where('service_orders.order_code', 'like', $like)
+                        ->orWhere('service_orders.id', 'like', $like)
+                        ->orWhere('service_orders.category', 'like', $like)
+                        ->orWhere('customers.name', 'like', $like)
+                        ->orWhere('partners.name', 'like', $like)
+                        ->orWhereExists(function ($stops) use ($like) {
+                            $stops->selectRaw('1')->from('order_stops')
+                                ->whereColumn('order_stops.order_id', 'service_orders.id')
+                                ->where('order_stops.address', 'like', $like);
+                        });
+                });
+            });
+        $filteredTotal = (clone $query)->count('service_orders.id');
+        $summary = [
+            'total' => DB::table('service_orders')->count(),
+            'rides' => DB::table('service_orders')->where('order_type', 'ride')->count(),
+            'deliveries' => DB::table('service_orders')->where('order_type', 'delivery')->count(),
+            'unassigned' => DB::table('service_orders')->whereNull('assignee_id')->where('status', 'Requested')->count(),
+            'filtered' => $filteredTotal,
+        ];
+        $orders = $query->latest('service_orders.created_at')->paginate(40)->withQueryString();
+        $dispatchableIds = DB::table('gara_jobs')->whereIn('id', $orders->getCollection()->pluck('id'))->pluck('id')->all();
+        $orders->getCollection()->transform(function ($order) use ($dispatchableIds) {
+            $order->can_manual_assign = in_array($order->id, $dispatchableIds, true);
+            return $order;
+        });
+        $candidatePartners = DB::table('operators')->get(['id', 'name', 'roles', 'workspace']);
+        $mobilityPartners = $candidatePartners->filter(fn ($partner) => in_array('Mobility Partner', json_decode($partner->roles, true) ?: [], true))->values();
+        $pilotPartners = $candidatePartners->filter(fn ($partner) => in_array('Pilot', json_decode($partner->roles, true) ?: [], true))->values();
+        $statuses = DB::table('service_orders')->select('status')->distinct()->orderBy('status')->pluck('status');
+        return view('admin.orders', compact('actor', 'orders', 'summary', 'statuses', 'filters', 'mobilityPartners', 'pilotPartners'));
     }
 
     public function deliveries(Request $r)
@@ -150,30 +228,87 @@ class Admin extends Controller
     {
         $actor = $this->authorizeOperator($r);
 
+        $range = $r->query('range', '7d');
+        $allowedRanges = ['today', '7d', '30d', 'all'];
+        if (! in_array($range, $allowedRanges, true)) {
+            $range = '7d';
+        }
+        $today = today();
+        $rangeStart = match ($range) {
+            'today' => $today->copy()->startOfDay(),
+            '30d' => $today->copy()->subDays(29)->startOfDay(),
+            'all' => null,
+            default => $today->copy()->subDays(6)->startOfDay(),
+        };
+
         $operators = DB::table('operators')->get()->keyBy('id');
-        $allJobs = DB::table('gara_jobs')
-            ->where('status', '!=', 'Quote')
-            ->latest('created_at')
-            ->get()
-            ->map(function ($j) use ($operators) {
-                $details = json_decode($j->details, true) ?: [];
-                $quote = json_decode($j->quote, true) ?: [];
+        $orderRows = DB::table('service_orders as so')
+            ->leftJoin('operators as customers', 'customers.id', '=', 'so.creator_id')
+            ->leftJoin('operators as partners', 'partners.id', '=', 'so.assignee_id')
+            ->leftJoin('pricing_quotes as pq', 'pq.order_id', '=', 'so.id')
+            ->leftJoin('charge_snapshots as cs', 'cs.order_id', '=', 'so.id')
+            ->select('so.*', 'customers.name as creator_name', 'partners.name as assignee_name',
+                'pq.distance_km', 'pq.fare as quoted_fare', 'pq.commission as quoted_commission',
+                'pq.partner_earnings', 'cs.waiting_fee', 'cs.total_charge', 'cs.partner_credit', 'cs.platform_commission')
+            ->when($rangeStart, fn ($query) => $query->where('so.created_at', '>=', $rangeStart))
+            ->latest('so.created_at')
+            ->get();
+        $displayOrderIds = $orderRows->take(40)->pluck('id');
+        $stopsByOrder = DB::table('order_stops')->whereIn('order_id', $displayOrderIds)
+            ->orderBy('sequence')->get(['order_id', 'stop_type', 'address'])->groupBy('order_id');
+        $allJobs = $orderRows->map(function ($order) use ($stopsByOrder) {
+                $details = json_decode($order->metadata ?? '{}', true) ?: [];
+                $stops = $stopsByOrder->get($order->id, collect());
+                $details['pickup'] = $details['pickup'] ?? optional($stops->firstWhere('stop_type', 'pickup'))->address;
+                $details['destination'] = $details['destination'] ?? optional($stops->firstWhere('stop_type', 'destination'))->address;
+                $details['stop'] = $details['stop'] ?? optional($stops->firstWhere('stop_type', 'stop'))->address;
+                $details['category'] = $details['category'] ?? $order->category;
+                $details['schedule'] = $details['schedule'] ?? (int) $order->schedule_minutes;
+                $details['scheduled_at'] = $details['scheduled_at'] ?? $order->scheduled_at;
+                $waitFee = (int) ($order->waiting_fee ?? 0);
+                $fare = $order->quoted_fare !== null
+                    ? (int) $order->quoted_fare
+                    : max(0, (int) ($order->total_charge ?? 0) - $waitFee);
+                $quote = [
+                    'fare' => $fare,
+                    'distance' => (float) ($order->distance_km ?? 0),
+                    'commission' => (int) ($order->quoted_commission ?? $order->platform_commission ?? 0),
+                    'earnings' => (int) ($order->partner_earnings ?? $order->partner_credit ?? 0),
+                ];
 
                 return [
-                    'id' => $j->id,
-                    'status' => $j->status,
-                    'role' => $j->role,
+                    'id' => $order->id,
+                    'code' => $order->order_code,
+                    'status' => $order->status,
+                    'role' => $order->order_type === 'delivery' ? 'Pilot' : 'Mobility Partner',
                     'details' => $details,
                     'quote' => $quote,
-                    'creator_id' => $j->creator,
-                    'creator_name' => $operators[$j->creator]->name ?? ('Account #'.$j->creator),
-                    'assignee_id' => $j->assignee,
-                    'assignee_name' => $j->assignee ? ($operators[$j->assignee]->name ?? ('Partner #'.$j->assignee)) : null,
-                    'wait_fee' => (int) ($j->wait_fee ?? 0),
-                    'wait_credit' => (int) ($j->wait_credit ?? 0),
-                    'created_at' => $j->created_at,
+                    'creator_id' => $order->creator_id,
+                    'creator_name' => $order->creator_name ?? ('Account #'.$order->creator_id),
+                    'assignee_id' => $order->assignee_id,
+                    'assignee_name' => $order->assignee_name,
+                    'wait_fee' => $waitFee,
+                    'wait_credit' => max(0, (int) ($order->partner_credit ?? 0) - (int) ($order->partner_earnings ?? 0)),
+                    'created_at' => $order->created_at,
                 ];
             });
+
+        if ($r->query('export') === 'csv') {
+            $filename = 'gara-operations-'.$range.'-'.$today->format('Ymd').'.csv';
+
+            return response()->streamDownload(function () use ($allJobs) {
+                $output = fopen('php://output', 'w');
+                fputcsv($output, ['Order code', 'Status', 'Service', 'Category', 'Customer', 'Partner', 'Fare (NGN)', 'Commission (NGN)', 'Created at']);
+                foreach ($allJobs as $job) {
+                    fputcsv($output, [
+                        $job['code'], $job['status'], $job['role'], $job['details']['category'] ?? '',
+                        $job['creator_name'], $job['assignee_name'] ?? '', $job['quote']['fare'] ?? 0,
+                        $job['quote']['commission'] ?? 0, $job['created_at'],
+                    ]);
+                }
+                fclose($output);
+            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
 
         $completedJobs = $allJobs->where('status', 'Completed');
         $grossVolume = $completedJobs->sum(fn ($j) => ($j['quote']['fare'] ?? 0) + $j['wait_fee']);
@@ -222,21 +357,23 @@ class Admin extends Controller
             ->join('operators', 'operators.id', '=', 'partner_presence.operator_id')
             ->where('partner_presence.is_online', true)
             ->get(['partner_presence.*', 'operators.name']);
-        $today = today();
-        $trendStart = $today->copy()->subDays(6)->startOfDay();
-        $jobsByDay = DB::table('gara_jobs')
+        $trendDays = $range === 'today' ? 1 : ($range === '30d' ? 30 : 7);
+        $trendStart = $rangeStart ?? $today->copy()->subDays(6)->startOfDay();
+        $trendLabel = ['today' => 'Today', '7d' => 'Last 7 days', '30d' => 'Last 30 days', 'all' => 'Last 7 days'][$range];
+        $jobsByDay = DB::table('service_orders')
             ->where('created_at', '>=', $trendStart)
-            ->where('status', '!=', 'Quote')
             ->selectRaw('date(created_at) as activity_date, COUNT(*) as job_count')
             ->groupBy('activity_date')
             ->pluck('job_count', 'activity_date');
-        $revenueByDay = DB::table('gara_jobs')
-            ->where('created_at', '>=', $trendStart)
-            ->where('status', 'Completed')
-            ->selectRaw("date(created_at) as activity_date, SUM(CAST(json_extract(quote, '$.fare') AS INTEGER) + COALESCE(wait_fee, 0)) as revenue_total")
+        $revenueByDay = DB::table('service_orders as so')
+            ->leftJoin('charge_snapshots as cs', 'cs.order_id', '=', 'so.id')
+            ->leftJoin('pricing_quotes as pq', 'pq.order_id', '=', 'so.id')
+            ->where('so.created_at', '>=', $trendStart)
+            ->where('so.status', 'Completed')
+            ->selectRaw('date(so.created_at) as activity_date, SUM(COALESCE(cs.total_charge, pq.fare, 0)) as revenue_total')
             ->groupBy('activity_date')
             ->pluck('revenue_total', 'activity_date');
-        $dailyActivity = collect(range(6, 0))->map(function ($daysAgo) use ($today, $jobsByDay, $revenueByDay) {
+        $dailyActivity = collect(range($trendDays - 1, 0))->map(function ($daysAgo) use ($today, $jobsByDay, $revenueByDay) {
             $day = $today->copy()->subDays($daysAgo);
             $dateKey = $day->toDateString();
 
@@ -248,6 +385,8 @@ class Admin extends Controller
             ];
         });
         $verifiedPartnerIds = $allVehicles->where('status', 'Approved')->pluck('operator_id')->unique();
+        $unassignedJobs = $allJobs->filter(fn ($job) => empty($job['assignee_id']) && $job['status'] === 'Requested');
+        $unassignedBacklogCount = DB::table('service_orders')->whereNull('assignee_id')->where('status', 'Requested')->count();
 
         $stats = [
             'requested' => $allJobs->where('status', 'Requested')->count(),
@@ -257,12 +396,15 @@ class Admin extends Controller
             'cancelled' => $allJobs->whereIn('status', ['Cancelled', 'Delivery failed', 'Returned'])->count(),
             'completed' => $completedJobs->count(),
             'totalJobs' => $allJobs->count(),
+            'unassignedJobs' => $unassignedJobs->count(),
+            'unassignedBacklog' => $unassignedBacklogCount,
             'rideJobs' => $allJobs->where('role', 'Mobility Partner')->count(),
             'deliveryJobs' => $allJobs->where('role', 'Pilot')->count(),
             'approvedVehicles' => $allVehicles->where('status', 'Approved')->count(),
             'pendingVehicles' => $allVehicles->where('status', 'Pending review')->count(),
             'totalOperators' => $operators->count(),
             'openReports' => $reports->where('status', 'Open')->count(),
+            'openDeliveryExceptions' => DB::table('delivery_exceptions')->whereNull('resolved_at')->count(),
             'activeCampaigns' => $campaigns->count(),
             'eligibleModels' => $models->count(),
             'customers' => $customers->count(),
@@ -277,9 +419,16 @@ class Admin extends Controller
             'totalCommission' => $totalCommission,
             'partnerPayouts' => $partnerPayouts,
         ];
+        $visibleUnassignedJobs = $allJobs->take(40)
+            ->filter(fn ($job) => empty($job['assignee_id']) && $job['status'] === 'Requested')
+            ->count();
 
         return view('operations', [
             'actor' => $actor,
+            'range' => $range,
+            'rangeLabel' => ['today' => 'Today', '7d' => 'Last 7 days', '30d' => 'Last 30 days', 'all' => 'All time'][$range],
+            'trendDays' => $trendDays,
+            'trendLabel' => $trendLabel,
             'stats' => $stats,
             'categoryStats' => $categoryStats,
             'dailyActivity' => $dailyActivity,
@@ -289,6 +438,7 @@ class Admin extends Controller
             'today' => $today,
             'topOperators' => $topOperators,
             'jobs' => $allJobs->take(40),
+            'visibleUnassignedJobs' => $visibleUnassignedJobs,
             'reports' => $reports,
             'vehicles' => $allVehicles->where('status', 'Pending review')->values(),
             'allVehicles' => $allVehicles->take(30),
@@ -332,7 +482,18 @@ class Admin extends Controller
             'partner_id' => 'required|integer',
             'reason' => 'required|string|max:200',
         ]);
-        $engine->manualAssign($d['order_id'], (int) $d['partner_id'], $actor, $d['reason']);
+        $order = DB::table('service_orders')->where('id', $d['order_id'])->first();
+        abort_unless($order && $order->status === 'Requested', 409, 'This order is no longer awaiting assignment.');
+        $partner = DB::table('operators')->where('id', $d['partner_id'])->first();
+        abort_unless($partner, 404, 'Partner account not found.');
+        abort_unless($partner->workspace === $order->workspace, 422, 'Choose a partner from the same operating workspace.');
+        $requiredRole = $order->order_type === 'delivery' ? 'Pilot' : 'Mobility Partner';
+        abort_unless(in_array($requiredRole, json_decode($partner->roles, true) ?: [], true), 422, 'Choose a partner with the correct service role.');
+        try {
+            $engine->manualAssign($d['order_id'], (int) $d['partner_id'], $actor, $d['reason']);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+            return back()->withErrors(['dispatch' => $e->getMessage()]);
+        }
 
         return redirect('/admin/orders')->with('saved', 'Partner manually assigned.');
     }

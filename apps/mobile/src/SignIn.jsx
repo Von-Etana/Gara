@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { requestOtp, signIn, verifyOtp } from "./lib/api";
 import { Btn, c, Field, Icon, s, T } from "./ui";
 
-export default function SignIn({ done }) {
+export default function SignIn({ done, intent = "login" }) {
   const [mode, setMode] = useState("otp"); // "otp" | "key"
   const [channel, setChannel] = useState("phone"); // "phone" | "email"
   const [identifier, setIdentifier] = useState("");
@@ -13,8 +13,17 @@ export default function SignIn({ done }) {
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [accepted, setAccepted] = useState(false);
 
   async function sendCode() {
+    if (intent === "signup" && !name.trim()) {
+      setError("Add your name so we can personalise your Gara experience.");
+      return;
+    }
+    if (intent === "signup" && !accepted) {
+      setError("Please accept the Gara terms to continue.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -62,6 +71,12 @@ export default function SignIn({ done }) {
 
   return (
     <View style={s.card}>
+      {intent === "signup" && !otpSent && <View style={si.progressRow}>
+        <View style={[si.progressStep, si.progressActive]}><T bold size={11}>1</T></View>
+        <View style={si.progressLine} />
+        <View style={si.progressStep}><T bold size={11} color={c.muted}>2</T></View>
+        <T size={11} color={c.muted}>Two quick steps to get moving</T>
+      </View>}
       <View style={s.between}>
         <View style={[s.row, { flex: 1 }]}>
           <View style={si.iconBox}>
@@ -73,11 +88,11 @@ export default function SignIn({ done }) {
           </View>
           <View style={{ flex: 1 }}>
             <T bold size={16}>
-              {mode === "otp" ? "Sign in with OTP" : "Connect access key"}
+              {mode === "otp" ? intent === "signup" ? "Create your Gara account" : "Welcome back" : "Connect access key"}
             </T>
             <T size={12} color={c.muted}>
               {mode === "otp"
-                ? "Phone or email verification with session tokens"
+                ? intent === "signup" ? "A few details, then you’re ready to move." : "Sign in with a one-time code."
                 : "Admin-issued operator access key"}
             </T>
           </View>
@@ -87,7 +102,7 @@ export default function SignIn({ done }) {
       {/* Mode Switch */}
       <View style={si.modeTabs}>
         {[
-          ["otp", "OTP Sign-in"],
+          ["otp", "One-time code"],
           ["key", "Access Key"],
         ].map(([mKey, label]) => {
           const active = mode === mKey;
@@ -110,6 +125,13 @@ export default function SignIn({ done }) {
 
       {mode === "otp" ? (
         <>
+          {intent === "signup" && !otpSent && <Field
+            placeholder="Your full name"
+            icon="user"
+            autoCapitalize="words"
+            value={name}
+            onChangeText={(v) => { setName(v); setError(""); }}
+          />}
           <View style={s.row}>
             {[
               ["phone", "Phone (+234)"],
@@ -144,6 +166,8 @@ export default function SignIn({ done }) {
             value={identifier}
             onChangeText={(v) => {
               setIdentifier(v);
+              setOtpSent(null);
+              setCode("");
               setError("");
             }}
           />
@@ -164,12 +188,7 @@ export default function SignIn({ done }) {
                 value={code}
                 onChangeText={setCode}
               />
-              <Field
-                placeholder="Your name (optional for new account)"
-                icon="user"
-                value={name}
-                onChangeText={setName}
-              />
+              {intent === "signup" && <View style={si.verifiedName}><Icon name="user" size={14} color={c.successDeep} /><T size={12} color={c.successDeep}>Signing up as {name}</T></View>}
               <Btn
                 disabled={code.trim().length < 4 || busy}
                 loading={busy}
@@ -183,15 +202,21 @@ export default function SignIn({ done }) {
               </Btn>
             </>
           ) : (
+            <>
+            {intent === "signup" && <Pressable style={si.termsRow} onPress={() => setAccepted((v) => !v)}>
+              <View style={[si.checkbox, accepted && si.checkboxActive]}>{accepted && <Icon name="check" size={12} />}</View>
+              <T size={11} color={c.muted} style={{ flex: 1 }}>I agree to Gara’s Terms of Service and Privacy Policy.</T>
+            </Pressable>}
             <Btn
               variant="dark"
-              disabled={identifier.trim().length < 4 || busy}
+              disabled={identifier.trim().length < 4 || busy || (intent === "signup" && (!name.trim() || !accepted))}
               loading={busy}
               icon="send"
               onPress={sendCode}
             >
               Send verification code
             </Btn>
+            </>
           )}
         </>
       ) : (
@@ -232,6 +257,14 @@ export default function SignIn({ done }) {
 }
 
 const si = StyleSheet.create({
+  progressRow: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 14 },
+  progressStep: { width: 22, height: 22, borderRadius: 11, backgroundColor: c.bg, alignItems: "center", justifyContent: "center" },
+  progressActive: { backgroundColor: c.primary },
+  progressLine: { width: 18, height: 1, backgroundColor: c.border },
+  verifiedName: { flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: c.successBg, padding: 10, borderRadius: 10 },
+  termsRow: { flexDirection: "row", alignItems: "center", gap: 9, marginTop: 2 },
+  checkbox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1, borderColor: c.border, alignItems: "center", justifyContent: "center" },
+  checkboxActive: { backgroundColor: c.primary, borderColor: c.primary },
   iconBox: {
     width: 38,
     height: 38,

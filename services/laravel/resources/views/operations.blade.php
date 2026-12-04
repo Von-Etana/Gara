@@ -204,6 +204,15 @@
     }
     .page-title-bar h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.4px; }
     .page-title-bar p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .dashboard-controls { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .range-form { display:flex; align-items:center; gap:8px; padding:5px; border:1px solid var(--border); border-radius:10px; background:var(--card-bg); box-shadow:var(--shadow); }
+    .range-form label { padding-left:8px; color:var(--muted); font-size:11px; font-weight:700; }
+    .range-form select { border:0; outline:0; background:transparent; color:var(--text); padding:7px 25px 7px 7px; font-size:12px; font-weight:700; cursor:pointer; }
+    .range-form button { border:0; border-radius:7px; background:var(--emerald); color:#fff; padding:8px 12px; font-size:12px; font-weight:700; cursor:pointer; }
+    .export-link { display:inline-flex; align-items:center; gap:7px; padding:9px 12px; border:1px solid var(--border); border-radius:9px; background:var(--card-bg); color:var(--text); font-size:12px; font-weight:700; }
+    .table-search { width:min(100%,280px); height:36px; border:1px solid var(--border); border-radius:8px; padding:0 11px; background:var(--card-bg); color:var(--text); font-size:12px; outline:none; }
+    .table-search:focus { border-color:var(--emerald); box-shadow:0 0 0 3px rgba(25,150,117,.12); }
+    .sidebar-empty { display:none; padding:12px; color:rgba(255,255,255,.55); font-size:12px; }
 
     /* Alerts */
     .alert-banner {
@@ -430,6 +439,7 @@
     </div>
 
     <ul class="sidebar-menu" id="sidebar-menu">
+      <li class="sidebar-empty" id="sidebar-empty">No matching sections</li>
       <li class="sidebar-main-title">Overview</li>
       <li><a class="sidebar-link active" href="#sec-dashboard"><svg viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Dashboard</span></a></li>
       <li><a class="sidebar-link" href="/admin/orders"><svg viewBox="0 0 24 24" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="7" cy="6" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="18" r="1"/></svg><span>Orders &amp; Dispatch</span><span class="nav-badge">Open</span></a></li>
@@ -500,8 +510,20 @@
     <main class="page-body">
       <div class="page-title-bar" id="sec-dashboard">
         <div>
-          <h1>Pricing and activity</h1>
-          <p>Real-time nationwide ride &amp; parcel dispatch metrics, fleet verification, and tariff control</p>
+          <h1>Operations overview</h1>
+          <p>{{ $rangeLabel }} · Ride, parcel, partner, safety and revenue performance across Nigeria</p>
+        </div>
+        <div class="dashboard-controls">
+          <form class="range-form" method="get" action="{{ route('admin.dashboard') }}">
+            <label for="dashboard-range">Period</label>
+            <select id="dashboard-range" name="range" onchange="this.form.requestSubmit()" aria-label="Dashboard reporting period">
+              @foreach(['today' => 'Today', '7d' => 'Last 7 days', '30d' => 'Last 30 days', 'all' => 'All time'] as $value => $label)
+                <option value="{{ $value }}" @selected($range === $value)>{{ $label }}</option>
+              @endforeach
+            </select>
+            <button type="submit">Apply</button>
+          </form>
+          <a class="export-link" href="{{ route('admin.dashboard', ['range' => $range, 'export' => 'csv']) }}" aria-label="Export current dashboard jobs as CSV">↓ Export CSV</a>
         </div>
       </div>
 
@@ -660,12 +682,12 @@
       <div class="grid-12 section-anchor" style="margin-top:18px" id="sec-performance">
         <div class="col-8">
           <section class="card" aria-labelledby="weekly-activity-title">
-            <div class="card-head"><div><h2 id="weekly-activity-title">Operations this week</h2><div style="font-size:12px;color:var(--muted)">Daily completed fare value and total ride / delivery requests · last 7 days</div></div><a class="btn-light-cta" href="/admin/orders">Open dispatch &rarr;</a></div>
+            <div class="card-head"><div><h2 id="weekly-activity-title">Operations · {{ $trendLabel }}</h2><div style="font-size:12px;color:var(--muted)">Daily completed fare value and total ride / delivery requests</div></div><a class="btn-light-cta" href="/admin/orders">Open dispatch &rarr;</a></div>
             @php
               $maxDailyJobs = max(1, $dailyActivity->max('jobs'));
               $maxDailyRevenue = max(1, $dailyActivity->max('revenue'));
             @endphp
-            <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;align-items:end;min-height:190px;padding:16px 4px 0">
+            <div style="overflow-x:auto"><div style="display:grid;grid-template-columns:repeat({{ $trendDays }},minmax(0,1fr));{{ $trendDays > 7 ? 'min-width:900px;' : '' }}gap:12px;align-items:end;min-height:190px;padding:16px 4px 0">
               @foreach($dailyActivity as $day)
                 @php
                   $jobHeight = $day['jobs'] ? max(8, round($day['jobs'] / $maxDailyJobs * 100)) : 3;
@@ -676,8 +698,8 @@
                   <strong style="font-size:11px">{{ $day['label'] }}</strong><span style="font-size:10px;color:var(--muted)">{{ $day['jobs'] }} jobs</span>
                 </div>
               @endforeach
-            </div>
-            <div style="display:flex;gap:18px;margin-top:10px;font-size:11px;color:var(--muted)"><span><i style="display:inline-block;width:9px;height:9px;background:var(--accent-gold);border-radius:2px;margin-right:5px"></i>Jobs created</span><span><i style="display:inline-block;width:9px;height:9px;background:var(--emerald);border-radius:2px;margin-right:5px"></i>Completed fare value</span><span style="margin-left:auto">Today · {{ $today->format('d M') }}</span></div>
+            </div></div>
+            <div style="display:flex;gap:18px;margin-top:10px;font-size:11px;color:var(--muted)"><span><i style="display:inline-block;width:9px;height:9px;background:var(--accent-gold);border-radius:2px;margin-right:5px"></i>Jobs created</span><span><i style="display:inline-block;width:9px;height:9px;background:var(--emerald);border-radius:2px;margin-right:5px"></i>Completed fare value</span><span style="margin-left:auto">{{ $today->format('d M Y') }}</span></div>
           </section>
         </div>
         <div class="col-4">
@@ -708,7 +730,9 @@
           </section>
         </div>
         <div class="col-5">
-          <section class="card" style="height:100%"><div class="card-head"><div><h2>Needs attention</h2><div style="font-size:12px;color:var(--muted)">Operational queues requiring review</div></div></div>
+          <section class="card" style="height:100%"><div class="card-head"><div><h2>Needs attention</h2><div style="font-size:12px;color:var(--muted)">Outstanding operational queues</div></div></div>
+            <a href="/admin/orders?assignment=unassigned" style="display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--border)"><span>Unassigned ride &amp; delivery requests</span><span class="status-pill {{ $stats['unassignedBacklog'] ? 'active' : 'completed' }}">{{ $stats['unassignedBacklog'] }} waiting</span></a>
+            <a href="/admin/deliveries" style="display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--border)"><span>Unresolved delivery exceptions</span><span class="status-pill {{ $stats['openDeliveryExceptions'] ? 'cancelled' : 'completed' }}">{{ $stats['openDeliveryExceptions'] }} open</span></a>
             <a href="/admin/fleet" style="display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--border)"><span>Vehicle applications</span><span class="status-pill {{ $stats['pendingVehicles'] ? 'active' : 'completed' }}">{{ $stats['pendingVehicles'] }} pending</span></a>
             <a href="/admin/support" style="display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--border)"><span>Support reports</span><span class="status-pill {{ $stats['openReports'] ? 'cancelled' : 'completed' }}">{{ $stats['openReports'] }} open</span></a>
             <a href="/admin/support" style="display:flex;justify-content:space-between;align-items:center;padding:13px 0"><span>Safety SOS alerts</span><span class="status-pill {{ $stats['openSos'] ? 'cancelled' : 'completed' }}">{{ $stats['openSos'] }} active</span></a>
@@ -720,18 +744,20 @@
       <div class="grid-12 section-anchor" id="sec-rides">
         <div class="col-8">
           <div class="card">
-            <div class="card-head">
-              <h2>Recent Rides &amp; Parcel Dispatches</h2>
-              <span style="font-size:12px;color:var(--muted)">Latest {{ $jobs->count() }} jobs</span>
+            <div class="card-head" style="flex-wrap:wrap">
+              <div><h2>Recent Rides &amp; Parcel Dispatches</h2><span style="font-size:12px;color:var(--muted)">Latest {{ $jobs->count() }} jobs in {{ strtolower($rangeLabel) }}</span></div>
+              <a class="btn-light-cta" href="/admin/orders">All orders &rarr;</a>
+              <input class="table-search" type="search" id="job-search" placeholder="Search ID, route, customer or partner · /" oninput="applyRideFilters()" aria-label="Search recent jobs">
             </div>
             <div class="tab-strip" id="ride-filter-tabs">
-              <button type="button" class="tab-btn active" onclick="filterRides('All', this)">All</button>
-              <button type="button" class="tab-btn" onclick="filterRides('Requested', this)">Requested</button>
-              <button type="button" class="tab-btn" onclick="filterRides('Accepted', this)">Accepted</button>
-              <button type="button" class="tab-btn" onclick="filterRides('Active', this)">In Progress</button>
-              <button type="button" class="tab-btn" onclick="filterRides('Scheduled', this)">Scheduled</button>
-              <button type="button" class="tab-btn" onclick="filterRides('Completed', this)">Completed</button>
-              <button type="button" class="tab-btn" onclick="filterRides('Cancelled', this)">Cancelled</button>
+              <button type="button" class="tab-btn active" data-filter="All" onclick="filterRides('All', this)">All</button>
+              <button type="button" class="tab-btn" data-filter="Unassigned" onclick="filterRides('Unassigned', this)">Unassigned ({{ $visibleUnassignedJobs }})</button>
+              <button type="button" class="tab-btn" data-filter="Requested" onclick="filterRides('Requested', this)">Requested</button>
+              <button type="button" class="tab-btn" data-filter="Accepted" onclick="filterRides('Accepted', this)">Accepted</button>
+              <button type="button" class="tab-btn" data-filter="Active" onclick="filterRides('Active', this)">In Progress</button>
+              <button type="button" class="tab-btn" data-filter="Scheduled" onclick="filterRides('Scheduled', this)">Scheduled</button>
+              <button type="button" class="tab-btn" data-filter="Completed" onclick="filterRides('Completed', this)">Completed</button>
+              <button type="button" class="tab-btn" data-filter="Cancelled" onclick="filterRides('Cancelled', this)">Cancelled</button>
             </div>
 
             @if($jobs->count())
@@ -761,8 +787,8 @@
                         };
                         $filterGroup = in_array($st, ['Arrived','In progress','At destination']) ? 'Active' : (in_array($st, ['Cancelled','Delivery failed','Returned']) ? 'Cancelled' : $st);
                       @endphp
-                      <tr data-status="{{ $filterGroup }}" data-scheduled="{{ $isSched ? '1' : '0' }}">
-                        <td><span class="id-chip">#{{ substr($job['id'], 0, 8) }}</span></td>
+                      <tr data-status="{{ $filterGroup }}" data-scheduled="{{ $isSched ? '1' : '0' }}" data-unassigned="{{ empty($job['assignee_id']) && $st === 'Requested' ? '1' : '0' }}" data-search="{{ strtolower($job['code'].' '.$job['id'].' '.($job['details']['pickup'] ?? '').' '.($job['details']['destination'] ?? '').' '.($job['details']['category'] ?? '').' '.$job['creator_name'].' '.($job['assignee_name'] ?? '').' '.$st) }}">
+                        <td><span class="id-chip">{{ $job['code'] }}</span></td>
                         <td>
                           <div style="font-weight:600">{{ $job['details']['pickup'] ?? '—' }} &rarr; {{ $job['details']['destination'] ?? '—' }}</div>
                           <div style="font-size:11.5px;color:var(--muted)">
@@ -783,6 +809,7 @@
                         <td><span class="status-pill {{ $pillClass }}">{{ $st }}</span></td>
                       </tr>
                     @endforeach
+                    <tr id="no-job-results" hidden><td colspan="6" style="padding:22px;text-align:center;color:var(--muted)">No jobs match this filter. Try another status or search term.</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -1255,26 +1282,52 @@
   } catch (e) {}
 
   function filterSidebar() {
-    var q = (document.getElementById('menu-item-search').value || '').toLowerCase();
-    document.querySelectorAll('#sidebar-menu .sidebar-link').forEach(function(el) {
-      el.parentElement.style.display = el.textContent.toLowerCase().includes(q) ? '' : 'none';
+    var q = (document.getElementById('menu-item-search').value || '').trim().toLowerCase();
+    var items = Array.from(document.querySelectorAll('#sidebar-menu > li'));
+    var anyMatch = false;
+    items.forEach(function(item, index) {
+      if (item.classList.contains('sidebar-empty')) return;
+      if (item.classList.contains('sidebar-main-title')) {
+        var groupMatches = !q;
+        for (var next = index + 1; next < items.length && !items[next].classList.contains('sidebar-main-title'); next++) {
+          var groupLink = items[next].querySelector('.sidebar-link');
+          if (groupLink && groupLink.textContent.toLowerCase().includes(q)) groupMatches = true;
+        }
+        item.style.display = groupMatches ? '' : 'none';
+        return;
+      }
+      var link = item.querySelector('.sidebar-link');
+      if (!link) return;
+      var visible = !q || link.textContent.toLowerCase().includes(q);
+      item.style.display = visible ? '' : 'none';
+      anyMatch = anyMatch || visible;
     });
+    document.getElementById('sidebar-empty').style.display = q && !anyMatch ? 'block' : 'none';
+  }
+
+  var activeRideFilter = 'All';
+  function applyRideFilters() {
+    var query = (document.getElementById('job-search')?.value || '').trim().toLowerCase();
+    var visibleCount = 0;
+    document.querySelectorAll('#recent-rides-table tbody tr[data-status]').forEach(function(tr) {
+      var statusMatches = activeRideFilter === 'All'
+        || (activeRideFilter === 'Scheduled' && tr.dataset.scheduled === '1')
+        || (activeRideFilter === 'Unassigned' && tr.dataset.unassigned === '1')
+        || tr.dataset.status === activeRideFilter;
+      var textMatches = !query || (tr.dataset.search || '').includes(query);
+      tr.hidden = !(statusMatches && textMatches);
+      if (!tr.hidden) visibleCount++;
+    });
+    var emptyRow = document.getElementById('no-job-results');
+    if (emptyRow) emptyRow.hidden = visibleCount > 0;
   }
 
   function filterRides(status, btn) {
-    if (btn) {
-      document.querySelectorAll('#ride-filter-tabs .tab-btn').forEach(function(b) { b.classList.remove('active'); });
-      btn.classList.add('active');
-    }
-    document.querySelectorAll('#recent-rides-table tbody tr').forEach(function(tr) {
-      if (status === 'All') {
-        tr.style.display = '';
-      } else if (status === 'Scheduled') {
-        tr.style.display = tr.dataset.scheduled === '1' ? '' : 'none';
-      } else {
-        tr.style.display = tr.dataset.status === status ? '' : 'none';
-      }
+    activeRideFilter = status;
+    document.querySelectorAll('#ride-filter-tabs .tab-btn').forEach(function(button) {
+      button.classList.toggle('active', button === btn || (!btn && button.dataset.filter === status));
     });
+    applyRideFilters();
   }
 
   document.querySelectorAll('#sidebar-menu .sidebar-link').forEach(function(link) {
@@ -1283,6 +1336,39 @@
       link.classList.add('active');
       document.getElementById('sidebar').classList.remove('open');
     });
+  });
+
+  if ('IntersectionObserver' in window) {
+    var sectionObserver = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (!entry.isIntersecting) return;
+        var activeLink = document.querySelector('#sidebar-menu .sidebar-link[href="#' + entry.target.id + '"]');
+        if (!activeLink) return;
+        document.querySelectorAll('#sidebar-menu .sidebar-link').forEach(function(link) { link.classList.remove('active'); });
+        activeLink.classList.add('active');
+      });
+    }, { rootMargin: '-16% 0px -72% 0px', threshold: 0 });
+    document.querySelectorAll('main [id^="sec-"]').forEach(function(section) { sectionObserver.observe(section); });
+  }
+
+  document.querySelectorAll('.quick-menu a').forEach(function(link) {
+    link.addEventListener('click', function() { link.closest('.quick-dropdown').classList.remove('open'); });
+  });
+  document.addEventListener('click', function(event) {
+    document.querySelectorAll('.quick-dropdown.open').forEach(function(menu) {
+      if (!menu.contains(event.target)) menu.classList.remove('open');
+    });
+  });
+  document.addEventListener('keydown', function(event) {
+    if (event.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+      event.preventDefault();
+      document.getElementById('job-search')?.focus();
+    }
+    if (event.key === 'Escape') {
+      document.querySelectorAll('.quick-dropdown.open').forEach(function(menu) { menu.classList.remove('open'); });
+      var search = document.getElementById('job-search');
+      if (document.activeElement === search) { search.value = ''; applyRideFilters(); search.blur(); }
+    }
   });
 </script>
 </body>

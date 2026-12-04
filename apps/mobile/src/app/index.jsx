@@ -1,3 +1,4 @@
+import Welcome, { ScreenEntrance } from "../Welcome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -10,7 +11,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { api, listOrders } from "../lib/api";
+import Constants from "expo-constants";
+import { api, hasSavedSession, listOrders } from "../lib/api";
 import { arrivalPosition } from "../lib/arrival";
 import Booking from "../Booking";
 import {
@@ -29,24 +31,6 @@ import SignIn from "../SignIn";
 import Vehicle from "../Vehicle";
 import { BottomNav, Btn, c, Icon, s, T } from "../ui";
 
-const ROLE_META = {
-  Customer: {
-    icon: "user",
-    desc: "Book rides, express parcels & track arrivals",
-  },
-  "Mobility Partner": {
-    icon: "navigation",
-    desc: "Accept ride requests, manage fleet & earnings",
-  },
-  Pilot: {
-    icon: "package",
-    desc: "Accept Swift & Economy parcels with handover proof",
-  },
-  "Service Partner": {
-    icon: "briefcase",
-    desc: "Book rides or deliveries for clients & earn commission",
-  },
-};
 
 const isPartnerRole = (r) => ["Pilot", "Mobility Partner"].includes(r);
 
@@ -85,11 +69,31 @@ function orderToJob(order) {
 }
 
 export default function Home() {
-  const [role, setRole] = useState("Customer");
+  const configuredRole = Constants.expoConfig?.extra?.garaRole;
+  const configuredName = Constants.expoConfig?.name || "";
+  const localMobilityPreview = typeof globalThis.location !== "undefined" && globalThis.location.port === "8082";
+  const appRole = localMobilityPreview
+    ? "Mobility Partner"
+    : configuredRole && configuredRole !== "Customer"
+    ? configuredRole
+    : configuredName.includes("Mobility Partner")
+      ? "Mobility Partner"
+      : configuredName.includes("Pilot")
+        ? "Pilot"
+        : configuredName.includes("Service Partner")
+          ? "Service Partner"
+          : "Customer";
+  const [onboardingReady, setOnboardingReady] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authIntent, setAuthIntent] = useState("login");
+  const handleOnboardingReady = useCallback(() => setOnboardingReady(true), []);
+  const [partnerRole, setPartnerRole] = useState(appRole);
+  const [roleModal, setRoleModal] = useState(false);
+  const role = isPartnerRole(partnerRole) ? partnerRole : appRole;
   const [tab, setTab] = useState("Home");
   const [bookingOpts, setBookingOpts] = useState(null);
   const [vehicleForm, setVehicleForm] = useState(false);
-  const [roleModal, setRoleModal] = useState(false);
   const [selectedPickup, setSelectedPickup] = useState("Lekki Phase 1");
 
   const [data, setData] = useState(null);
@@ -98,13 +102,21 @@ export default function Home() {
   const [pending, setPending] = useState(false);
   const generation = useRef(0);
 
+  useEffect(() => {
+    let active = true;
+    hasSavedSession().then(saved => {
+      if (active) { setAuthReady(saved); setAuthChecked(true); }
+    }).catch(() => { if (active) setAuthChecked(true); });
+    return () => { active = false; };
+  }, []);
+
   const load = useCallback(async () => {
     const id = ++generation.current;
     setLoading(true);
     try {
       const identity = await api("/me", role);
       if (!identity.roles.includes(role)) {
-        if (id === generation.current) setRole(identity.roles[0]);
+        if (id === generation.current) setError(`This account does not have ${role} access. Connect an approved account to continue.`);
         return;
       }
       const result = await api("/workspace", role);
@@ -130,16 +142,18 @@ export default function Home() {
   }, [role, selectedPickup]);
 
   useEffect(() => {
+    if (!authReady) return;
     const initial = setTimeout(load, 0);
     const timer = setInterval(load, 20000);
     return () => {
       clearTimeout(initial);
       clearInterval(timer);
     };
-  }, [load]);
+  }, [authReady, load]);
 
   const jobs = data?.jobs || [];
   const isPartner = isPartnerRole(role);
+  const isServicePartner = role === "Service Partner";
   const completed = jobs.filter((j) => j.status === "Completed");
   const active = jobs.filter(
     (j) => !["Completed", "Cancelled", "Returned"].includes(j.status),
@@ -149,15 +163,8 @@ export default function Home() {
     setTab(t);
     setBookingOpts(null);
     setVehicleForm(false);
-    setRoleModal(false);
   }
 
-  function changeRole(r) {
-    generation.current++;
-    if (r !== role) setData(null);
-    setRole(r);
-    navigate("Home");
-  }
 
   async function act(job, action, note) {
     setPending(true);
@@ -201,7 +208,12 @@ export default function Home() {
         },
         { key: "Account", label: "Earnings", icon: "credit-card" },
       ]
-    : [
+    : isServicePartner ? [
+        { key: "Home", label: "Home", icon: "home" },
+        { key: "Services", label: "Bookings", icon: "grid" },
+        { key: "Activity", label: "Clients", icon: "list" },
+        { key: "Account", label: "Commission", icon: "credit-card" },
+      ] : [
         { key: "Home", label: "Home", icon: "home" },
         { key: "Services", label: "Category", icon: "grid" },
         { key: "Activity", label: "My Rides", icon: "clock" },
@@ -209,6 +221,32 @@ export default function Home() {
       ];
 
   const showNav = !bookingOpts && !vehicleForm;
+
+  if (!onboardingReady) {
+    return (
+      <SafeAreaView style={s.root}>
+        <StatusBar style="light" />
+        <View style={s.shell}>
+          <Welcome role={appRole} onReady={handleOnboardingReady} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!authChecked || !authReady) {
+    return <SafeAreaView style={s.root}>
+      <StatusBar style="dark" />
+      <View style={[s.shell, { justifyContent: "center", padding: 20, gap: 18 }]}>
+        <T bold size={30}>Welcome to Gara</T>
+        <T size={14} color={c.muted}>Sign in or create an account to continue to your {role} workspace.</T>
+        <View style={s.row}>
+          <Btn style={{ flex: 1 }} variant={authIntent === "login" ? "primary" : "light"} onPress={() => setAuthIntent("login")}>Log in</Btn>
+          <Btn style={{ flex: 1 }} variant={authIntent === "signup" ? "primary" : "light"} onPress={() => setAuthIntent("signup")}>Sign up</Btn>
+        </View>
+        <SignIn key={authIntent} intent={authIntent} done={() => setAuthReady(true)} />
+      </View>
+    </SafeAreaView>;
+  }
 
   return (
     <SafeAreaView style={s.root}>
@@ -226,7 +264,8 @@ export default function Home() {
           }
           contentContainerStyle={s.body}
         >
-          {!!error && (
+          <ScreenEntrance>
+          {!!error && tab === "Home" && (
             <View style={idx.errCard}>
               <View style={s.row}>
                 <Icon name="alert-triangle" size={18} color={c.alert} />
@@ -241,8 +280,7 @@ export default function Home() {
                 Retry connection
               </Btn>
               <SignIn
-                done={(r) => {
-                  changeRole(r);
+                done={() => {
                   load();
                 }}
               />
@@ -310,8 +348,7 @@ export default function Home() {
                 data={data}
                 completedCount={completed.length}
                 onOpenRoleModal={() => setRoleModal(true)}
-                onAccountConnected={(r) => {
-                  changeRole(r);
+                onAccountConnected={() => {
                   load();
                 }}
               />
@@ -325,6 +362,7 @@ export default function Home() {
               selectedPickup={selectedPickup}
               onSelectPickup={setSelectedPickup}
               onStartBooking={(opts) => setBookingOpts(opts)}
+              onOpenActivity={() => navigate("Activity")}
               onOpenRoleModal={() => setRoleModal(true)}
               act={act}
               pending={pending}
@@ -347,89 +385,35 @@ export default function Home() {
               role={role}
               data={data}
               completedCount={completed.length}
-              onOpenRoleModal={() => setRoleModal(true)}
-              onAccountConnected={(r) => {
-                changeRole(r);
+              onOpenRoleModal={null}
+              onAccountConnected={() => {
                 load();
               }}
             />
           )}
+        </ScreenEntrance>
         </ScrollView>
 
         {showNav && (
           <BottomNav tabs={tabs} active={tab} onSelect={navigate} />
         )}
+        {isPartnerRole(role) && <Modal visible={roleModal} transparent animationType="slide" onRequestClose={() => setRoleModal(false)}>
+          <View style={idx.modalBackdrop}>
+            <View style={idx.modalSheet}>
+              <View style={idx.handle} />
+              <T bold size={20}>Switch partner workspace</T>
+              <T size={13} color={c.muted}>Use one account for passenger rides and package delivery.</T>
+              {["Mobility Partner", "Pilot"].map((option) => <Pressable key={option} onPress={() => { setPartnerRole(option); setRoleModal(false); setTab("Home"); }} style={[idx.roleRow, role === option && idx.roleRowActive]}>
+                <View style={idx.roleIcon}><Icon name={option === "Pilot" ? "package" : "car"} size={18} color={c.ink} /></View>
+                <View style={{ flex: 1 }}><T bold size={15}>{option}</T><T size={12} color={c.muted}>{option === "Pilot" ? "Accept, verify and deliver packages" : "Accept rides and complete passenger trips"}</T></View>
+                {role === option && <Icon name="check-circle" size={18} color={c.successDeep} />}
+              </Pressable>)}
+              <Btn light onPress={() => setRoleModal(false)}>Close</Btn>
+            </View>
+          </View>
+        </Modal>}
       </View>
 
-      {/* GoCab Role Switcher Bottom Sheet Modal */}
-      <Modal
-        visible={roleModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setRoleModal(false)}
-      >
-        <Pressable
-          style={idx.modalBackdrop}
-          onPress={() => setRoleModal(false)}
-        >
-          <Pressable style={idx.modalSheet} onPress={() => {}}>
-            <View style={idx.handle} />
-            <View style={s.between}>
-              <View>
-                <T bold size={20}>
-                  Switch workspace
-                </T>
-                <T size={12} color={c.muted}>
-                  Select an active role granted to your account
-                </T>
-              </View>
-              <Pressable
-                onPress={() => setRoleModal(false)}
-                style={idx.closeBtn}
-              >
-                <Icon name="x" size={18} color={c.ink} />
-              </Pressable>
-            </View>
-
-            <View style={{ gap: 10 }}>
-              {(data?.roles || [role]).map((r) => {
-                const selected = r === role;
-                const meta = ROLE_META[r] || { icon: "user", desc: "" };
-                return (
-                  <Pressable
-                    key={r}
-                    onPress={() => changeRole(r)}
-                    style={[idx.roleRow, selected && idx.roleRowActive]}
-                    accessibilityRole="button"
-                  >
-                    <View
-                      style={[
-                        idx.roleIcon,
-                        selected && { backgroundColor: c.primary },
-                      ]}
-                    >
-                      <Icon name={meta.icon} size={18} color={c.ink} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <T bold size={15}>
-                        {r}
-                      </T>
-                      <T size={12} color={c.muted}>
-                        {meta.desc}
-                      </T>
-                    </View>
-                    <Icon
-                      name={selected ? "check-circle" : "chevron-right"}
-                      size={18}
-                      color={selected ? c.ink : c.regularText}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
     </SafeAreaView>
   );
 }
